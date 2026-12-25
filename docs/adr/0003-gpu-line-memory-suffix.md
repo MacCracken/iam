@@ -146,6 +146,24 @@ exactly as it covered the bare one.
   `src/*.cyr` change beyond comments). Audit filed alongside this
   ADR.
 
+## Amendment (2026-12-24, v1.3.0)
+
+The decision stands. Two statements in *Context* were ahead of the
+code:
+
+- **"mihi bridges #89 into `mihi_gpu_*`"** became true with mihi 1.4.0
+  and iam 1.3.0. Through mihi 1.3.2 the GPU probes found nothing on
+  AGNOS, so no iam release before 1.3.0 could print the line there.
+- **"the line reads identically on Linux and on AGNOS"** holds for the
+  size. The name differs, because each system names the GPU from what
+  it knows: `AMD Radeon (PCI 0x1002:0x1638)` on Linux,
+  `AMD Radeon (gfx90c/DCN2.1)` on AGNOS, from the kernel's tag. The
+  rule is unchanged: iam prints the string mihi hands it.
+
+When the AGNOS kernel reports no VRAM figure the size is 0, and the
+line is the bare name (point 4 of *Decision*). All of this was checked
+on made-up kernel records. No AGNOS machine with a GPU has run it yet.
+
 ## Alternatives considered
 
 - **Print nothing; ship the row as-is.** Rejected. The GPU row

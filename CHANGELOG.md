@@ -4,6 +4,109 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
+**cyrius `6.7.18` → `6.7.24`, mihi `1.3.2` → `1.4.0`, ai-hwaccel `2.5.5` → `2.6.0`,
+bayan `1.11.1` → `1.11.7`.** `iam` leaves a GPU that is asleep alone, can print the
+`GPU:` line on AGNOS, and the release binary is 169,568 bytes, from 611,456. Line
+order, labels, the `(unknown)` fallback and exit 0 are untouched. Output on
+archaemenid is byte-identical to 1.2.1.
+
+### Fixed
+
+- **`iam` no longer powers up a sleeping GPU** (mihi's audit finding U-1). On a laptop
+  whose second GPU is an AMD card, Linux switches that card off while nothing uses it.
+  Two kinds of reads switch it on again, and which of them does depends on the kernel:
+  - its **temperature, power, load and memory clock**, on every kernel from 5.6 to 6.12
+    and in the current updates of 5.10, 5.15, 6.1, 6.6 and 6.12. From 6.13 on the kernel
+    refuses these reads while the card is asleep;
+  - the **width of its PCIe link**, from 6.18 on and in updates to older series, among
+    them 6.17.4, 6.12.54 and 6.6.113.
+
+  From 6.13 to 6.17.3 neither does. `iam` made both kinds of reads on every run: all 17
+  binaries published from 0.5.0 to 1.2.1 do. The 1.2.1 notes left the sensors out, called
+  the link read new in that release and gave kernel 7.3 as the first version. All three
+  were mistakes. ai-hwaccel (since 2.5.7) asks first whether the card is asleep, and then
+  leaves its sensors and its link alone. Checked on archaemenid, with made-up files laid
+  over the GPU's own so that it looked suspended: the 17 binaries open its sensor and
+  link files, 1.3.0 opens none of them, and it prints the same line as 1.2.1. What the
+  kernel does was read in its source. No laptop with two GPUs was available.
+- **A value without an end is no longer read without limit** (audit finding F-002,
+  open since 0.6.0). The renderers looked for the end of a text from mihi with
+  `strlen`, which goes on until it meets a zero byte. They now look for it in the first
+  257 bytes only, one more than a value may print. mihi ends every text it returns, so
+  no real case is known. The roadmap had this waiting for a change in mihi; none was
+  needed.
+- **On AGNOS the test suite ran twice.** It ended in a literal system call 60, which is
+  "exit" on Linux and another call on AGNOS, so the program went on past its last line
+  (1.2.1's suite reports 141 passed there and then 282). The suite, the benchmark and
+  the fuzz stub now end in `SYS_EXIT`. `iam` itself always did.
+
+### Added
+
+- **The `GPU:` line on AGNOS.** [ADR 0003](docs/adr/0003-gpu-line-memory-suffix.md)
+  counted on it at 1.1.6, but through 1.3.2 mihi found no GPU there. mihi 1.4.0 asks the
+  AGNOS kernel. The name is the kernel's, not the PCI ID that Linux shows:
+  `AMD Radeon (gfx90c/DCN2.1) [3 GiB]`. Checked on a made-up kernel record only: QEMU
+  has no GPU, and no AGNOS machine with one has run it yet. By mihi's reading of the
+  kernel source, the question has one side effect: the kernel reserves and clears its
+  two blit buffers if nothing has drawn yet. The screen does not change.
+- **Groq cards** are found on the PCI bus, and the **Samsung and MediaTek NPUs** under
+  the names their drivers use (ai-hwaccel 2.6.0). None has been seen on hardware.
+- 13 assertions for the bounded read, 141 → 154. One group puts a value without an end
+  against a page that may not be read, once for each place that prints a text from mihi.
+  With `strlen` back in any one of them, the suite is killed there.
+
+### Changed
+
+- **The `[deps] stdlib` list is 7 modules, from 21**: what `src/` and `tests/` call,
+  except `mmap`, which `tests/iam.tcyr` includes itself. The list was kept long because
+  a short one brought back seven build warnings about `bayan_json_v_*`. The bayan entry
+  that 1.2.1 added had already settled that. bayan's JSON module (`lib/bayan-json.cyr`)
+  is now vendored and compiled in place of the whole of bayan. x86_64, AGNOS and aarch64
+  build without a warning.
+- **The CI and release workflows download the cyrius installer first and then run it.**
+  With `curl … | sh`, a failed download was an empty script that succeeded.
+- `lib/` and `cyrius.lock` regenerated from empty: 124 stdlib files, 11 of them new, and
+  three dependency bundles; three commit pins (mihi `4be02e4`, ai-hwaccel `8211f44`,
+  bayan `bad6553`). `cyrius deps` prints a note that ai-hwaccel names bayan 1.11.9. That
+  release needs cyrius 6.8.1, and 1.11.7 serves.
+- **Docs**: ADR 0003 has an amendment, `SECURITY.md` says what the GPU probe does on
+  AGNOS, and [`docs/audit/2026-12-24-v1.3.0-audit.md`](docs/audit/2026-12-24-v1.3.0-audit.md)
+  covers the change to `src/`. The README's status line named 1.1.6.
+
+### Known issues
+
+- Except for an AMD GPU on Linux and the GPU on AGNOS, the size in brackets is mostly a
+  fixed figure and not a measured one, as before (roadmap, *GPU line accuracy*).
+- An empty host name prints an empty value and not `(unknown)`, as in 1.2.1 (audit
+  finding F-008). Whether ADR 0001 §4 covers it is an open question.
+
+### Verified
+
+- `cyrius test tests/iam.tcyr`: 154 passed. As an aarch64 program under `qemu-aarch64`:
+  154 passed, and `iam` prints its lines (`CPU:` is `(unknown)`, as this host has no
+  device tree).
+- **AGNOS 1.58.2 in QEMU** (KVM, 1 CPU): `iam` prints its six lines, every value filled
+  in, and the suite has 147 passed and one group skipped, for want of a page that may
+  not be read. 1.1.6 to 1.2.1 were only compiled for AGNOS when they were released.
+- `cyrius deps --locked` clean, `cyrius lint src/*.cyr` clean, `cyrius fmt --check` clean
+  on `src/` and `tests/`, `CYRIUS_DCE=1` output identical to the default build's.
+
+### Performance and size
+
+| | 1.2.1 | 1.3.0 | |
+|---|---:|---:|---:|
+| release binary (`CYRIUS_DCE=1`) | 611,456 B | 169,568 B | −72% |
+| default build | 1,471,616 B | 499,904 B | −66% |
+| CPU time of a run, release binary | 2.36 ms | 2.41 ms | +2% |
+| CPU time of a run, default build | 2.40 ms | 2.49 ms | +4% |
+
+Nearly all of the size went with the toolchain and the dependencies: with only their
+versions moved, the release build is 173,664 B. The times are medians of 3,000 runs
+each, in shuffled order on a busy host (load about 60 on 16 cores), so trust the ratios
+and not the times; a second set gave the same ratios. See [`docs/benchmarks.md`](docs/benchmarks.md).
+
 ## [1.2.1] - 2026-10-30
 
 **Toolchain `6.7.9` → `6.7.18`, mihi `1.3.0` → `1.3.2`, ai-hwaccel `2.4.2` → `2.5.5`,

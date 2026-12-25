@@ -45,7 +45,7 @@ Fifth member of the terminal-aesthetics set:
 
 ## Status
 
-**v1.1.6.** The output shape froze at v1.0.0 — line order, label set,
+**v1.3.0.** The output shape froze at v1.0.0 — line order, label set,
 label width, the `(unknown)` fallback, and exit-0 discipline are a
 contract now, and changing any of them is a major-version event. See
 [ADR 0002](docs/adr/0002-output-shape-reorder.md).

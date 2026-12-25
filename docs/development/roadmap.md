@@ -22,26 +22,33 @@ whatever line is current.
 Several things `state.md` says about iam are true by compiling, not by
 running, on the current pins.
 
-- **AGNOS.** Run the `--agnos` build under QEMU through agnsh on the
-  current pins and record which lines render. iam last rendered on
-  AGNOS at 1.1.5 (kernel 1.45.10); 1.1.6 through 1.2.1 were
-  compile-checked only. mihi 1.3.2's AGNOS fixes (B-8 CPUID max leaf,
-  B-9 sysinfo bounds, B-10 uname seal, B-13 `mihi_distro` into `buf`)
-  land on iam's CPU, Memory, Uptime and Distro lines there.
+- **AGNOS with a GPU.** Run the `--agnos` build on a machine whose GPU
+  the AGNOS kernel drives, and record the `GPU:` line. 1.3.0 is the
+  first release that can print it there
+  ([ADR 0003](../adr/0003-gpu-line-memory-suffix.md), *Amendment*). In
+  QEMU, which has no such GPU, 1.3.0 prints its six lines on AGNOS
+  1.58.2.
 - **arm64 hardware.** Run `iam` and `tests/iam.tcyr` on an arm64 Linux
-  host. Every cut so far has only compiled `--aarch64`.
+  host with a device tree, where the `CPU:` line gets a value. So far
+  both have run under `qemu-aarch64` only (1.3.0), and `CPU:` was
+  `(unknown)`.
 - **Accelerator hosts.** The `GPU:` line has only been seen on
   archaemenid (AMD iGPU through ROCm). Run iam on:
   - an NVIDIA or Intel GPU host (the Vulkan placeholder sizes, 1.1.9);
   - a Core Ultra or Ryzen AI host (the `/sys/class/accel` driver
     routing that replaced the phantom TPU, 1.2.1);
-  - a hybrid-graphics laptop on kernel 7.3+, reading the dGPU's
-    `power/runtime_status` before and after an `iam` run (mihi audit
-    U-1).
-- **Benchmark re-baseline.** The 1.2.0 and 1.2.1 A/Bs ran at load
-  average 7–15, so their absolute figures are not comparable to the
-  earlier rows in `docs/benchmarks.md`. Re-run on a quiet box and
-  record the 1.2.1 cost (+18–24 % under load) as an absolute number.
+  - a laptop with a second GPU from AMD that is powered off, reading
+    that GPU's `power_state` and `power/runtime_status` before and after
+    an `iam` run, to confirm that 1.2.1 wakes it and 1.3.0 leaves it
+    asleep (mihi audit U-1). Two kernels are needed, because the causes
+    differ: 5.6 to 6.12 for the sensor reads, 6.18 or later for the PCIe
+    link. By the kernel source 1.2.1 wakes nothing on 6.13 to 6.17.3, so
+    a run there proves nothing.
+- **Benchmark re-baseline.** The 1.2.0, 1.2.1 and 1.3.0 A/Bs ran on a
+  busy box (load average 7 to 60), so their absolute figures are not
+  comparable to the earlier rows in `docs/benchmarks.md`. Re-run on a
+  quiet box and record what 1.2.1 and 1.3.0 cost over 1.2.0 (+18–24 %
+  and then +2–4 % under load) as absolute numbers.
 - **Acceptance**: each run recorded in `state.md` with date, host and
   pins.
 
@@ -52,18 +59,20 @@ running, on the current pins.
   and the four renderers, with canary bands around the output buffer,
   the way mihi 1.3.2's `tests/mihi.fcyr` does for its parsers.
 - **Benchmark harness.** `tests/iam.bcyr` times a no-op. Bench the
-  renderers in-process, and make the wall + CPU invocation harness used
-  at 1.2.0 and 1.2.1 the one `docs/benchmarks.md` *Reproducing* gives.
-- **CI parity with mihi 1.3.2**: a fuzz step, `cyrius lint --strict`,
-  and `tests/*.fcyr` in the fmt sweep.
+  renderers in-process, and make a CPU-time invocation harness like
+  1.3.0's the one `docs/benchmarks.md` *Reproducing* gives.
+- **CI parity with mihi**: a fuzz step, `cyrius lint --strict`, a fmt
+  sweep that takes in `tests/*.fcyr`, the `--agnos` and `--aarch64`
+  builds, and the suite under `qemu-aarch64`.
 
 ### Audit
 
 - **P(-1) audit on the current pins.** The last full audit is v1.1.7
-  (cyrius 6.5.35, mihi 1.2.4). Since then: toolchain moves to 6.7.18,
-  mihi 1.2.5–1.3.2 (including its own 14-fix sweep), and ai-hwaccel
-  2.3.18 → 2.5.5. The re-audit triggers in `state.md` name major bumps
-  only, so none fired. File it in `docs/audit/`.
+  (cyrius 6.5.35, mihi 1.2.4). Since then: toolchain moves to 6.7.24,
+  mihi 1.2.5–1.4.0 (including its own 14-fix sweep), and ai-hwaccel
+  2.3.18 → 2.6.0. The v1.3.0 audit covers `src/` and the tests only.
+  The re-audit triggers in `state.md` name major bumps, not these. File
+  it in `docs/audit/`.
 
 ### Docs
 
@@ -80,24 +89,28 @@ running, on the current pins.
 What the `GPU:` line prints and what producing it costs. Each item is
 gated upstream and lands with the mihi pin that carries the fix.
 
-- **Placeholder GPU sizes print as measured.** ai-hwaccel's figures for
-  NVIDIA / Intel (Vulkan scan: 4 / 2 GiB), Cerebras (44 GiB), Graphcore
-  (900 MiB) and Gaudi / Neuron (by generation) are not read from the
-  device, and iam prints them in the ADR 0003 `[N GiB]` suffix. ADR
-  0003 already prints the bare device name when the size is 0.
-  *Gate: mihi / ai-hwaccel reporting an unknown size as 0, or saying
-  whether a size was measured.* iam-side handling instead would need
-  an ADR 0003 amendment.
-- **dGPU wake on every invocation** (mihi audit U-1). *Gate:
-  ai-hwaccel's no-wake PCIe path (mihi roadmap 1.6.x).*
-- **Probe cost of ai-hwaccel 2.5.5's no-exec path** (+18–24 % per
-  invocation at 1.2.1). *Gate: upstream ai-hwaccel / mihi.*
+- **Placeholder GPU sizes print as measured.** On Linux ai-hwaccel
+  reads the size of an AMD GPU (ROCm) from the device. Its figures for
+  NVIDIA / Intel GPUs (Vulkan scan: 4 / 2 GiB), Cerebras (44 GiB),
+  Graphcore (900 MiB), Groq (230 MiB), Qualcomm (32 GiB), the Intel,
+  AMD, Samsung and MediaTek NPUs (2 GiB) and Gaudi / Neuron / TPU (by
+  generation) are fixed, and iam prints them in the ADR 0003
+  `[N GiB]` suffix. ADR 0003 already prints the bare device name when
+  the size is 0. *Gate: mihi / ai-hwaccel reporting an unknown size as
+  0, or saying whether a size was measured. ai-hwaccel 2.6.0 and mihi
+  1.4.0 do neither.* iam-side handling, by the device type that
+  `mihi_gpu_type` gives, would need an ADR 0003 amendment.
+- **Probe cost of ai-hwaccel's no-exec path** (+18–24 % per invocation
+  at 1.2.1, and 2–4 % more at 1.3.0). *Gate: upstream ai-hwaccel /
+  mihi.*
 
 ## 1.x.x — Gated, no release assigned
 
-- **F-002**: `strlen` on mihi cstrings is trust-dependent;
-  `IAM_VALUE_MAX` bounds the copy, not the scan. *Gate: an `n`-limited
-  probe variant in mihi.*
+- **F-008**: an empty host name (`sethostname` with length 0) prints
+  `Host:` with an empty value, not `(unknown)`. *Gate: a decision
+  whether ADR 0001 §4 ("probe returned null") covers a value that is
+  there but empty. The fallback policy is frozen, so if it does not,
+  the change is a major-version bump.*
 
 ## Out of scope
 

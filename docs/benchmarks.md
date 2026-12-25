@@ -262,6 +262,33 @@ from ai-hwaccel 2.4.2 to 2.5.5, which runs 16 backends with
 `max_link_*` PCIe reads. M5's < 10 ms gate holds (~4x headroom even
 at this load).
 
+## v1.3.0 — cyrius 6.7.24 + ai-hwaccel 2.6.0 A/B (2026-12-24)
+
+Against 1.2.1: old binaries built on 6.7.18 (mihi 1.3.2, ai-hwaccel
+2.5.5), new on 6.7.24 (mihi 1.4.0, ai-hwaccel 2.6.0). The box was far
+busier than in the earlier runs (load average about 60 on 16 cores,
+kernel 7.3.9), so wall time says nothing here and only CPU time is
+given. A script started the four binaries one at a time, 3,000 rounds,
+in a new random order each round, and read each process's own user +
+system time when it exited (`wait4`). Output went to `/dev/null`.
+
+| Tree | Size | Median | 10th percentile |
+| ------ | ---:| ---:| ---:|
+| v1.2.1 (default build) | 1,471,616 B | 2400 us | 2115 us |
+| v1.3.0 (default build) |   499,904 B | 2488 us | 2172 us |
+| v1.2.1 DCE (release)   |   611,456 B | 2360 us | 2059 us |
+| v1.3.0 DCE (release)   |   169,568 B | 2412 us | 2106 us |
+
+A second set of 3,000 rounds gave 2421 / 2514 us and 2379 / 2434 us.
+
+**Verdict**: 1.3.0 takes 2 % (release builds) to 4 % (default builds)
+more CPU time, in both sets. The new release build was the slower one
+of its pair in 57 % of the rounds. It fits what ai-hwaccel 2.6.0
+reports for its own no-exec detection (+7 %, for finding Groq cards on
+the PCI bus), which is most of an `iam` run. The smaller binary does
+not make up for it. The < 10 ms gate holds on CPU time; wall time was
+not measured on a quiet box.
+
 ## Reproducing
 
 From the repo root with a built binary:

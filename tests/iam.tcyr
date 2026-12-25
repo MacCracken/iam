@@ -11,8 +11,10 @@
 # (which supersedes ADR 0001 §2-§3). Any change to the contract
 # has to land here and in the ADR or both.
 #
-# Stdlib auto-included via cyrius.cyml.
+# Stdlib auto-included via cyrius.cyml, except mmap: it is not in the
+# list there, and only the unreadable page of the F-002 group needs it.
 
+include "lib/mmap.cyr"
 include "src/display.cyr"
 include "src/uptime.cyr"
 
@@ -516,8 +518,50 @@ fn main() {
     assert_eq(iam_copy(&fbuf, 8, 0, "abcdefgh", 8), 8,
       "iam_copy accepts a copy that exactly fills cap");
 
+    # ----- F-002: the scan for a value's end is bounded --------------
+    # The expected lengths are counted by hand: 257 is IAM_VALUE_MAX + 1,
+    # the most iam_value_len ever answers. `bigv` still holds 5000 'A's.
+    test_group("display.cyr — F-002 bounded value scan");
+    assert_eq(iam_value_len(""), 0, "empty value has length 0");
+    assert_eq(iam_value_len("x"), 1, "one byte before the NUL");
+    assert_eq(iam_value_len("59 GiB"), 6, "an ordinary value");
+    assert_eq(iam_value_len(exactv), 256, "a NUL right after 256 bytes is found");
+    store8(bigv + 257, 0);
+    assert_eq(iam_value_len(bigv), 257, "257 bytes and a NUL");
+    store8(bigv + 257, 65);
+    assert_eq(iam_value_len(bigv), 257, "5000 bytes count as 257");
+
+    # A value with no NUL at all, whose last byte is the last byte of a
+    # page and whose next page may not be read. A renderer that looks for
+    # the NUL past byte 257 is killed here. AGNOS has neither mmap nor
+    # mprotect, so there is no such page to build there.
+    #ifdef CYRIUS_TARGET_AGNOS
+    assert_skip("no guard page on AGNOS");
+    #else
+    var gp = mmap_anon(131072);
+    assert(gp != 0, "guard page: mmap");
+    assert_eq(cyr_mprotect(gp + 65536, 65536, PROT_NONE), 0, "guard page: mprotect");
+    var nonul = gp + 65536 - 257;
+    bi = 0;
+    while (bi < 257) { store8(nonul + bi, 65); bi = bi + 1; }
+    # 8 label bytes + 256 value bytes + newline.
+    assert_eq(iam_render(&fbuf, 1024, "CPU", nonul), 265,
+      "iam_render: value without a NUL");
+    # + the space and the other half, one byte each.
+    assert_eq(iam_render_kernel(&fbuf, 1024, "Kernel", nonul, "1"), 267,
+      "iam_render_kernel: name without a NUL");
+    assert_eq(iam_render_kernel(&fbuf, 1024, "Kernel", "L", nonul), 267,
+      "iam_render_kernel: version without a NUL");
+    # + the space, the brackets and the 5-byte size.
+    assert_eq(iam_render_gpu(&fbuf, 1024, "GPU", nonul, "3 GiB", 5), 273,
+      "iam_render_gpu: name without a NUL");
+    assert_eq(iam_render_gpu(&fbuf, 1024, "GPU", nonul, "3 GiB", 0), 265,
+      "iam_render_gpu: name without a NUL, no size");
+    cyr_munmap(gp, 131072);
+    #endif
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

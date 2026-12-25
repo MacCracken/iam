@@ -33,13 +33,19 @@ jobs:
         # ~/.cyrius/versions/<v>/lib" and the lib-drift check below was
         # impossible to run. release.yml had already been patched to call
         # the installer; this brings CI onto the same path.
+        #
+        # The installer is downloaded first and then run. Through 1.2.1 it
+        # was `curl ... | sh`: when the download failed, `sh` ran an empty
+        # script and exited 0, and the job stopped later at "cyrius: not
+        # found".
         run: |
           set -e
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           [ -n "$CYRIUS_VERSION" ] || { echo "could not read [package].cyrius from cyrius.cyml"; exit 1; }
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Verify the versioned snapshot exists
@@ -56,12 +62,13 @@ jobs:
 
       - name: Resolve dependencies
         # iam pulls stdlib + mihi (the probe library) + ai-hwaccel
-        # (transitively via mihi/gpu.cyr). See cyrius.cyml [deps.*].
+        # (transitively via mihi/gpu.cyr) + bayan's JSON module (named by
+        # ai-hwaccel's bundle). See cyrius.cyml [deps.*].
         run: cyrius deps
 
       - name: Vendored lib/ matches the toolchain pin
-        # iam commits `lib/` (108 stdlib modules from the pinned snapshot +
-        # the two dep bundles). Re-syncing must therefore be a no-op — if it
+        # iam commits `lib/` (every stdlib module of the pinned snapshot +
+        # the three dep bundles). Re-syncing must therefore be a no-op — if it
         # is not, the committed tree has drifted from the pin and the compiler
         # has been quietly warning "./lib/ shadows version-pinned ..." on every
         # build. That is not hypothetical: at v1.1.6 ten bundles (sigil,

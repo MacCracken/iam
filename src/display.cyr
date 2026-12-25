@@ -75,6 +75,21 @@ fn iam_copy(out, cap, pos, src, len): i64 {
     return pos + len;
 }
 
+# Length of the cstring at `s` for a value column: the offset of its
+# NUL, or IAM_VALUE_MAX + 1 when the first IAM_VALUE_MAX + 1 bytes
+# hold none. A longer value is cut to IAM_VALUE_MAX anyway, so nothing
+# past that byte is needed: the one extra byte is what iam_copy_value
+# looks at to cut on a UTF-8 boundary. (memchr loads whole aligned
+# 8-byte words: up to 7 bytes on either side are loaded, never used.)
+# `strlen` was here through 1.2.1 and read a value without a NUL until
+# one turned up, wherever that was (F-002 in docs/audit/). Labels are
+# iam's own literals and keep it.
+fn iam_value_len(s): i64 {
+    var n = memchr(s, 0, IAM_VALUE_MAX + 1);
+    if (n < 0) { return IAM_VALUE_MAX + 1; }
+    return n;
+}
+
 # Copy `len` value-column bytes from `src` into `out` starting at
 # `pos`, sanitizing any byte < 0x20 to '?' (0x3F). F-001 mitigation
 # at the renderer boundary — covers the M5/M5.5-audit threat of
@@ -156,7 +171,7 @@ fn iam_render(out, cap, label, value): i64 {
     if (value == 0) {
         pos = iam_copy(out, cap, pos, IAM_UNKNOWN_TEXT, IAM_UNKNOWN_LEN);
     } else {
-        var vlen = strlen(value);
+        var vlen = iam_value_len(value);
         pos = iam_copy_value(out, cap, pos, value, vlen);
     }
     if (pos < 0) { return 0 - 1; }
@@ -213,11 +228,11 @@ fn iam_render_kernel(out, cap, label, name, version): i64 {
         if (pos < 0) { return 0 - 1; }
         pad = pad - 1;
     }
-    pos = iam_copy_value(out, cap, pos, name, strlen(name));
+    pos = iam_copy_value(out, cap, pos, name, iam_value_len(name));
     if (pos < 0) { return 0 - 1; }
     pos = iam_put(out, cap, pos, 32);
     if (pos < 0) { return 0 - 1; }
-    pos = iam_copy_value(out, cap, pos, version, strlen(version));
+    pos = iam_copy_value(out, cap, pos, version, iam_value_len(version));
     if (pos < 0) { return 0 - 1; }
     pos = iam_put(out, cap, pos, 10);
     if (pos < 0) { return 0 - 1; }
@@ -262,7 +277,7 @@ fn iam_render_gpu(out, cap, label, name, membuf, mlen): i64 {
         if (pos < 0) { return 0 - 1; }
         pad = pad - 1;
     }
-    pos = iam_copy_value(out, cap, pos, name, strlen(name));
+    pos = iam_copy_value(out, cap, pos, name, iam_value_len(name));
     if (pos < 0) { return 0 - 1; }
     pos = iam_put(out, cap, pos, 32);  # ' '
     if (pos < 0) { return 0 - 1; }

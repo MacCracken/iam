@@ -5,7 +5,20 @@
 
 ## Version
 
-**Current release**: **1.2.1** — 2026-10-30. **Toolchain + dep
+**Current release**: **1.3.0** — 2026-12-24. cyrius `6.7.18` →
+**6.7.24**, mihi `1.3.2` → **1.4.0**, ai-hwaccel `2.5.5` → **2.6.0**,
+bayan `1.11.1` → **1.11.7**. An AMD GPU that is asleep is left alone,
+its sensors and its PCIe link both (mihi audit U-1; the binaries from
+0.5.0 to 1.2.1 read them on every run, which by the kernel source wakes
+it on 5.6 to 6.12 and from 6.17.4 on). The `GPU:` line can appear on
+AGNOS. A value's NUL is looked for in its first 257 bytes only (F-002,
+closed). The `[deps] stdlib` list went from 21 modules to 7. Tests 141
+→ 154. Output on archaemenid is byte-identical to 1.2.1. Release binary
+611,456 → 169,568 B; CPU time +2–4 % per invocation. iam ran on AGNOS
+(1.58.2, QEMU) for the first time since 1.1.5. Detail in
+[`../../CHANGELOG.md`](../../CHANGELOG.md).
+
+**Previous**: 1.2.1 — 2026-10-30. **Toolchain + dep
 refresh to the latest tags**, zero `src/` changes: cyrius `6.7.9` →
 **6.7.18**, mihi `1.3.0` → **1.3.2**, ai-hwaccel `2.4.2` → **2.5.5**,
 and `[deps.bayan]` (`1.11.1`, `dist/bayan-json.cyr`, optional,
@@ -20,8 +33,12 @@ commit-pins the dep and does not vendor `bayan-json.cyr`.
 ai-hwaccel 2.5.5 fixes the phantom TPU, finds Gaudi / Neuron /
 Cerebras / Graphcore with generation-sized or fixed memory figures,
 leaves the NVIDIA / Intel Vulkan placeholder sizes unchanged, and
-reads `max_link_*`, which on kernel 7.3+ can wake a runtime-suspended
-dGPU (mihi audit U-1). Detail in [`../../CHANGELOG.md`](../../CHANGELOG.md).
+reads `max_link_*` where 2.4.2 read `current_link_*`. Either read wakes
+an AMD dGPU that is powered off, on kernel 6.18 or later and on updated
+older series. The sensor reads (temperature, power, load, memory clock)
+wake it on kernels 5.6 to 6.12. Neither is new here: the binaries from
+0.5.0 on make both kinds of reads on every run (mihi audit U-1).
+Detail in [`../../CHANGELOG.md`](../../CHANGELOG.md).
 
 **Previous**: 1.2.0 — 2026-10-30. **Toolchain refresh onto
 the cyrius 6.7 language minor**, zero `src/` changes: cyrius `6.6.20`
@@ -84,7 +101,8 @@ benchmark 1580 → 1573 µs (noise).
 iam had consumed `mihi_gpu_count()` / `mihi_gpu_name()` since v0.4.0
 and ignored `mihi_gpu_memory_bytes()`, and wiring it in is also what
 carries the AGNOS kernel's `gpu_caps` **`vram_mb`** field (syscall
-**#89**, `len >= 96` identity tier) up to a printed line. New
+**#89**, `len >= 96` identity tier) up to a printed line (from 1.3.0
+on: through mihi 1.3.2 the GPU probes found nothing on AGNOS). New
 `iam_render_gpu` renderer in `src/display.cyr`; tests 105 → **122**.
 Degrades silently to the bare device name where the probe carries no
 size, so hosts that learned nothing emit v1.1.5's exact bytes.
@@ -197,7 +215,7 @@ driver flushes the whole report with a single syscall.
 
 ## Toolchain
 
-- **Cyrius pin**: `6.7.18` (in `cyrius.cyml [package].cyrius`) — the
+- **Cyrius pin**: `6.7.24` (in `cyrius.cyml [package].cyrius`) — the
   single source of truth. No workflow YAML hardcodes a version; both
   `ci.yml` and `release.yml` read the pin out of the manifest.
 - **Install path (CI and local)**: cyrius's own
@@ -211,7 +229,9 @@ driver flushes the whole report with a single syscall.
   found at ~/.cyrius/versions/<v>/lib`) and the shadow check with
   nothing to compare against. CI carried exactly that hand-rolled step
   until 1.1.6, which is why the vendored-`lib/` drift found at that cut
-  was invisible to CI by construction.
+  was invisible to CI by construction. Since 1.3.0 both workflows
+  download the installer first and then run it, so a failed download
+  stops the step.
 - **Vendored `lib/` is gated.** CI runs `cyrius lib sync --full` and
   fails if `git status --porcelain lib/` is non-empty — re-syncing a
   correct tree must be a no-op. Reproduce locally with the same two
@@ -240,7 +260,8 @@ No flags planned for v1.0 beyond standard `--help` / `--version`.
   `iam_render_kernel` / `iam_render_gpu` line renderers
   (write-into-buffer, return bytes-written), `iam_format_bytes`
   (binary units, floor), `iam_uint_into` shared digit helper,
-  `iam_put` / `iam_copy` internal append+bounds primitives.
+  `iam_put` / `iam_copy` internal append+bounds primitives,
+  `iam_value_len` (a value's length, from its first 257 bytes).
   `iam_render_gpu` composes device name + optional bracketed size
   (ADR 0003) and degrades to the bare name when the size is absent.
   `iam_copy_value` is the single choke point every value column
@@ -296,7 +317,8 @@ unchanged. Freezes at v1.0):
 
 ## Tests
 
-- `tests/iam.tcyr` — 141 assertions:
+- `tests/iam.tcyr` — 154 assertions (147 and one skipped group on
+  AGNOS, which has no page protection):
   - Formatter logic (51): `iam_uint_into`, `iam_format_bytes`
     (boundary + floor + preview cases), `iam_format_uptime`
     (zero-elision, fresh-boot floor, cap-too-small).
@@ -322,6 +344,9 @@ unchanged. Freezes at v1.0):
     bytes surviving the sanitizer, and copy-primitive bounds at a
     non-zero cursor. Each was confirmed to **fail** against the v1.1.6
     source before being accepted.
+  - F-002 bounded value scan (13, v1.3.0): `iam_value_len` on both
+    sides of the cap, and every renderer that takes a mihi string, on
+    a value without a NUL that ends at an unreadable page.
 - `tests/iam.bcyr` — benchmark stub (`noop` micro-bench).
 - `tests/iam.fcyr` — fuzz stub.
 
@@ -333,27 +358,14 @@ suite covers the ADR contract executable-form for synthetic inputs.
 
 Direct (declared in `cyrius.cyml`):
 
-- **stdlib (21 modules)** — string, fmt, alloc, io, vec, str, slice,
-  syscalls, sys, assert, fs, tagged, process, fnptr, thread,
-  freelist, hashmap, sakshi, ct, bayan, bench. This list is the
-  union of iam's own needs and what the mihi + ai-hwaccel bundles
-  referenced at 1.1.6, when it was byte-equal to mihi 1.2.4's
-  `dist/mihi.deps` sidecar. **It no longer matches.** Since mihi
-  1.2.8 / ai-hwaccel 2.4.2 each bundle opens with `include` lines for
-  its own leaves, and mihi's sidecar is just `sys syscalls`. The list
-  was kept unchanged at 1.1.9 and 1.2.0. Trimming it to what iam itself calls
-  (`syscalls string alloc io result sys assert bench`) was measured
-  at 879,648 → 434,512 B with identical output and 141/141 tests,
-  but it brings back seven unreachable `bayan_json_v_*` build
-  warnings. Kept as-is since 1.1.9 for that reason. Notes on the non-obvious
-  entries: `sys` carries the
-  native `uname`/`sysinfo` plumbing mihi reads through `sys_uname` /
-  `sys_sysinfo` (it is opt-in-vendored — needs `cyrius lib sync`);
-  `json` → `bayan` since the 6.2.x reorg folded json/toml/cyml/csv/
-  base64/bigint/u128 into the bayan distribution; `sakshi` joined at
-  1.1.6 because ai-hwaccel 2.3.x routes detect-path diagnostics
-  through it.
-- **mihi 1.3.2** — the probe library; every displayed line is a
+- **stdlib (7 modules)** — syscalls, string, alloc, io, result,
+  assert, bench: what `src/` and `tests/` call, except `mmap`, which
+  `tests/iam.tcyr` includes itself for its unreadable page. The mihi and
+  ai-hwaccel bundles include their own leaves. Through 1.2.1 the list
+  had 21 modules, the union of iam's needs and the bundles' as of 1.1.6,
+  because a short list brought back seven `bayan_json_v_*` build
+  warnings. The `[deps.bayan]` entry of 1.2.1 had already ended that.
+- **mihi 1.4.0** — the probe library; every displayed line is a
   `mihi_*` call. Contract-bound per mihi's v1.0 API freeze — the
   eleven symbols iam calls (`mihi_uname`, `mihi_hostname`,
   `mihi_kernel_name`, `mihi_kernel_version`, `mihi_distro`,
@@ -362,32 +374,37 @@ Direct (declared in `cyrius.cyml`):
   been signature-stable since 1.0.0. 1.2.4 adds an aarch64
   device-tree source for `mihi_cpu_model`, so an arm64 Linux box
   booted via device tree now renders a real `CPU:` value instead of
-  `(unknown)`; ACPI-booted arm64 still has no source. 1.2.5–1.3.2
+  `(unknown)`; ACPI-booted arm64 still has no source. 1.2.5–1.4.0
   changed no signature iam calls. What did change is what the GPU
-  probes *find* (next entry).
-- **ai-hwaccel 2.5.5** — pulled in transitively (mihi's
+  probes *find* (next entry). 1.4.0 needs cyrius 6.7.21 or newer.
+- **ai-hwaccel 2.6.0** — pulled in transitively (mihi's
   `dist/mihi.cyr` references ai-hwaccel symbols in its GPU block).
-  Matches mihi 1.3.2's own transitive pin. iam references no
+  Matches mihi 1.4.0's own transitive pin. iam references no
   ai-hwaccel symbol directly; the bundle is present only so mihi's
   `gpu.cyr` parses, and DCE drops the unreached code from the
   binary. The no-exec API is the only surface mihi reaches. Since
   2.3.29 that path includes a native Vulkan sysfs scan, which is
   what gives NVIDIA / Intel hosts a GPU line with a placeholder
-  size. 2.5.5 routes `/sys/class/accel` nodes by driver (no phantom
-  TPU) and reads `max_link_*` in its PCIe pass (see *Version*).
-- **bayan 1.11.1** (`dist/bayan-json.cyr`, optional, default
-  feature) — declared as mihi 1.3.2 declares it. Commit-pinned in
-  the lock; not vendored, because `bayan` is a stdlib leaf here and
-  `lib/bayan.cyr` is the package.
+  size. Since 2.5.5 it routes `/sys/class/accel` nodes by driver (no
+  phantom TPU). It reads an AMD GPU's sensors and `max_link_*`, since
+  2.5.7 only while that GPU is awake. 2.6.0 asks the AGNOS kernel for
+  its GPU.
+- **bayan 1.11.7** (`dist/bayan-json.cyr`, optional, default
+  feature) — declared as mihi 1.4.0 declares it, for the
+  `bayan_json_v_*` names in ai-hwaccel's bundle, which iam never
+  reaches. Vendored as `lib/bayan-json.cyr` since 1.3.0. ai-hwaccel
+  2.6.0 itself names 1.11.9, which needs cyrius 6.8.1; `cyrius deps`
+  prints a note about it and uses 1.11.7.
 
 `agnosys` is **not** a dependency and has not been since 1.1.3, when
 mihi rewired to `sys_uname` / `sys_sysinfo`. The last physical trace
 (the orphaned `lib/agnosys-core.cyr`) was pruned at 1.1.6.
 
 Vendored (`lib/`, managed by `cyrius deps` / `cyrius lib sync`):
-115 files — the 113-module 6.7.18 stdlib snapshot (including the
-`lib/unicode/` sub-package) plus `mihi.cyr` and `ai-hwaccel.cyr`.
-`lib/` matches the pinned snapshot exactly as of 1.2.1; a mismatch
+127 files — the 124-module 6.7.24 stdlib snapshot (including the
+`lib/unicode/` sub-package) plus `mihi.cyr`, `ai-hwaccel.cyr` and
+`bayan-json.cyr`.
+`lib/` matches the pinned snapshot exactly as of 1.3.0; a mismatch
 makes `cyrius build` emit a `./lib/ shadows version-pinned` warning,
 which is the signal to re-run `cyrius lib sync --full`.
 
@@ -413,6 +430,7 @@ batches per build, full methodology in
 | v1.1.9 (refresh)   |     ~1624 µs   |     7 |
 | v1.2.0 (refresh)   |     ~1622 µs   |     7 |
 | v1.2.1 (refresh)   | +18–24 % vs 1.2.0 | 7 |
+| v1.3.0             | +2–4 % CPU vs 1.2.1 | 7 |
 
 M5 < 10 ms cold-start gate met with ~6.6× headroom at v1.0.0. GPU
 probe (M3) remains the dominant cost; single-flush refactor (M4)
@@ -455,9 +473,15 @@ release (DCE) builds: **2027 → 2394 µs** CPU. The DCE and default
 1.2.1 builds time the same, so the cost is probe work in ai-hwaccel
 2.5.5's no-exec path, not binary size. M5's < 10 ms gate still holds.
 
+v1.3.0's row is relative too (load average about 60), and in CPU time:
+medians of 3,000 shuffled runs per build, **2360 → 2412 µs** for the
+release builds and **2400 → 2488 µs** for the default ones.
+
 ## Audit
 
-**Current**: v1.1.7 P(-1) hardening audit at
+**Current**: v1.3.0 audit of `src/` and the tests at
+[`../audit/2026-12-24-v1.3.0-audit.md`](../audit/2026-12-24-v1.3.0-audit.md):
+F-002 closed, F-008 opened. The last full P(-1) audit is v1.1.7's at
 [`../audit/2026-08-23-v1.1.7-audit.md`](../audit/2026-08-23-v1.1.7-audit.md),
 superseding the v1.0.0 doc
 ([`../audit/2026-05-20-v1.0.0-audit.md`](../audit/2026-05-20-v1.0.0-audit.md))
@@ -467,10 +491,10 @@ M5.5
 ([`../audit/2026-05-19-m5.5-audit.md`](../audit/2026-05-19-m5.5-audit.md))
 and M5
 ([`../audit/2026-05-19-audit.md`](../audit/2026-05-19-audit.md)).
-All five stay in the directory as historical record per audit-trail
+All six stay in the directory as historical record per audit-trail
 convention.
 
-**Verdict: not a pass on arrival** — the first audit since v1.0.0 to
+**v1.1.7's verdict: not a pass on arrival** — the first audit since v1.0.0 to
 re-walk `src/` line-by-line found five issues, one of them a live
 violation of the frozen output contract. All five are fixed and
 regression-tested in the same cut; post-fix the tree is clean on every
@@ -495,12 +519,13 @@ gate.
   (0x80–0x9F) is deliberately *not* filtered — on a UTF-8 terminal
   those are continuation bytes, so filtering them would corrupt
   legitimate non-ASCII values while protecting against nothing.
-- **F-002** (INFO, carries forward): `strlen` on mihi cstrings is
-  trust-dependent — a mihi-side invariant, not iam's to fix, and
-  formally version-pinned by mihi's v1.0 API freeze. F-003's clamp
-  bounds how much of an over-long value is *copied* but does **not**
-  bound the `strlen` scan itself; closing F-002 needs an `n`-limited
-  probe variant from mihi.
+- **F-002** (INFO, closed at v1.3.0): the scan for a value's NUL was a
+  `strlen`, unbounded. `iam_value_len` now looks for it in the first 257
+  bytes.
+  Earlier audits held that this needed a new probe variant in mihi. It
+  did not, because a value is cut to 256 bytes anyway.
+- **F-008** (INFO, open): an empty host name prints an empty value, not
+  `(unknown)`. See the roadmap.
 - **Why four prior audits missed F-003**: F-002's framing ("iam trusts
   mihi's NUL invariant") anchored every subsequent review on
   *malformed* input. F-003 needs nothing malformed — a correctly

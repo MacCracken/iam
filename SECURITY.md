@@ -23,9 +23,18 @@ network sockets, or write to the filesystem. The realistic threats:
   them would corrupt legitimate non-ASCII values without protecting
   against anything.
 
-Note that a probe value is bounded at **copy** time, not at scan
-time: `strlen` on a mihi-returned pointer still runs to the first NUL
-(F-002, INFO). That invariant is mihi's to guarantee.
+- **A mihi string without its NUL**: mihi ends every string it
+  returns, and iam does not rely on that alone. *Since v1.3.0* a
+  renderer looks for the end in the first 257 bytes of a value only
+  (F-002). The search loads whole aligned 8-byte words, so up to 7
+  bytes on either side of those can be loaded too. They are never
+  used, and never in a page that the 257 bytes do not touch. Through
+  v1.2.1 it was `strlen`, which goes on until it meets a NUL.
+
+What the probes read, and one effect they have inside the AGNOS kernel
+(the first GPU query makes it reserve and clear its two blit buffers),
+is listed in
+[mihi's SECURITY.md](https://github.com/MacCracken/mihi/blob/main/SECURITY.md).
 
 iam's surface is small; most security work lives upstream in mihi.
 

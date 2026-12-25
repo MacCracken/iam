@@ -93,17 +93,20 @@ jobs:
         # This previously downloaded the release tarball and ran the
         # install.sh *inside it*. That worked, but it pinned the installer to
         # the toolchain version and left two different install idioms in one
-        # repo. Piping cyrius main's scripts/install.sh with CYRIUS_VERSION
+        # repo. Running cyrius main's scripts/install.sh with CYRIUS_VERSION
         # set is the ecosystem convention (patra, mihi); the installer still
         # fetches the pinned release, so the toolchain is pinned even though
-        # the installer script is not.
+        # the installer script is not. It is downloaded first and then run:
+        # in `curl ... | sh` a failed download is an empty script, which
+        # succeeds, and a tag could end up without a release.
         run: |
           set -e
           CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
           [ -n "$CYRIUS_VERSION" ] || { echo "could not read [package].cyrius from cyrius.cyml"; exit 1; }
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
 
       - name: Resolve dependencies
